@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lector QR | CSP Lambayeque</title>
+
+  <script src="https://unpkg.com/html5-qrcode"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #F3F4F6;
+      color: #292929;
+    }
+
+    .contenedor {
+      max-width: 480px;
+      margin: 20px auto;
+      background: white;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 3px 14px rgba(0,0,0,.10);
+    }
+
+    .cabecera {
+      background: #CE0E2D;
+      color: white;
+      padding: 22px 15px;
+      text-align: center;
+      border-bottom: 5px solid #F9B500;
+    }
+
+    .cabecera h1 {
+      font-size: 19px;
+      margin: 0 0 6px;
+    }
+
+    .cabecera p {
+      font-size: 12px;
+      margin: 0;
+    }
+
+    .contenido {
+      padding: 22px;
+      text-align: center;
+    }
+
+    #lectorQR {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 10px;
+    }
+
+    button {
+      width: 100%;
+      padding: 15px;
+      margin-top: 15px;
+      border: 0;
+      border-radius: 7px;
+      background: #CE0E2D;
+      color: white;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+
+    #estado {
+      margin-top: 18px;
+      padding: 13px;
+      background: #F3F4F6;
+      border-radius: 7px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .nota {
+      color: #777;
+      font-size: 11px;
+      line-height: 1.5;
+      margin-top: 18px;
+    }
+
+    .exito {
+      background: #E8F5E9 !important;
+      color: #28734A;
+    }
+
+    .error {
+      background: #FCE8E6 !important;
+      color: #B3261E;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="contenedor">
+
+    <header class="cabecera">
+      <h1>COLEGIO DE SOCIÓLOGOS DEL PERÚ</h1>
+      <p>REGIÓN LAMBAYEQUE</p>
+    </header>
+
+    <main class="contenido">
+      <h2>LECTOR QR</h2>
+      <p>Campaña Navideña 2026</p>
+
+      <div id="lectorQR"></div>
+
+      <button id="btnActivar" type="button">
+        ACTIVAR CÁMARA
+      </button>
+
+      <div id="estado">
+        Pulsa ACTIVAR CÁMARA para comenzar a escanear.
+      </div>
+
+      <p class="nota">
+        Este lector únicamente captura el código QR.
+        La validación y confirmación de entrega se realizan
+        en el sistema institucional.
+      </p>
+    </main>
+  </div>
+
+  <script>
+    let lector = null;
+    let procesando = false;
+
+    const boton = document.getElementById('btnActivar');
+    const estado = document.getElementById('estado');
+
+    function mostrarEstado(mensaje, tipo) {
+      estado.textContent = mensaje;
+      estado.className = tipo || '';
+    }
+
+    async function iniciarCamara() {
+      if (lector || procesando) return;
+
+      if (!window.Html5Qrcode) {
+        mostrarEstado(
+          'No se pudo cargar el lector QR. Verifica tu conexión.',
+          'error'
+        );
+        return;
+      }
+
+      boton.disabled = true;
+      boton.textContent = 'ACTIVANDO CÁMARA...';
+
+      mostrarEstado('Solicitando acceso a la cámara...');
+
+      lector = new Html5Qrcode('lectorQR');
+
+      try {
+        await lector.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: { width: 230, height: 230 }
+          },
+          async function(textoQR) {
+            if (procesando) return;
+
+            procesando = true;
+
+            mostrarEstado(
+              'Código QR leído. Enviando a la aplicación...',
+              ''
+            );
+
+            try {
+              await lector.stop();
+            } catch (e) {
+              console.warn('No fue posible detener el lector:', e);
+            }
+
+            lector.clear();
+            lector = null;
+
+            // Enviar únicamente el contenido del QR.
+            // El token de sesión nunca pasa por esta página.
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage(
+                {
+                  tipo: 'NAVIDAD2026_QR_LEIDO',
+                  codigoQR: String(textoQR)
+                },
+                '*'
+              );
+
+              mostrarEstado(
+                'Código enviado correctamente. Regresa a la aplicación de entrega.',
+                'exito'
+              );
+
+              boton.textContent = 'CÓDIGO ENVIADO';
+              boton.disabled = true;
+
+            } else {
+              mostrarEstado(
+                'Código leído, pero no se encontró la aplicación que abrió este lector.',
+                'error'
+              );
+
+              boton.disabled = false;
+              boton.textContent = 'VOLVER A INTENTAR';
+              procesando = false;
+            }
+          },
+          function() {
+            // Los errores normales de lectura no requieren acción.
+          }
+        );
+
+        mostrarEstado(
+          'Cámara activa. Coloca el código QR frente a la cámara.',
+          'exito'
+        );
+
+        boton.textContent = 'CÁMARA ACTIVA';
+
+      } catch (error) {
+        lector = null;
+        procesando = false;
+
+        mostrarEstado(
+          'No se pudo activar la cámara: ' +
+          (error.message || error),
+          'error'
+        );
+
+        boton.disabled = false;
+        boton.textContent = 'VOLVER A INTENTAR';
+      }
+    }
+
+    boton.addEventListener('click', iniciarCamara);
+  </script>
+</body>
+</html>
